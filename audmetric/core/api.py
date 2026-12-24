@@ -840,6 +840,11 @@ def event_confusion_matrix(
         )
     if labels is None:
         labels = infer_labels(truth.values, prediction.values)
+    else:
+        # Match only included labels. When one side is excluded, the event on
+        # the other side is still counted as a miss or a false positive.
+        truth = truth[truth.isin(labels)]
+        prediction = prediction[prediction.isin(labels)]
 
     # Confusion matrix of event labels + "no event" label
     cm = [[0 for _ in range(len(labels) + 1)] for _ in range(len(labels) + 1)]

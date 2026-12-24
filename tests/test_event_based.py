@@ -466,3 +466,58 @@ def test_sed_eval_comparison(testcase):
         assert n_truth[i] == len(truth[truth == label])
         assert n_pred[i] == len(prediction[prediction == label])
     np.testing.assert_almost_equal(uaf, expected_result["uaf"])
+
+
+@pytest.fixture
+def events_with_excluded_labels():
+    index = audformat.segmented_index(
+        ["test.wav"] * 6,
+        [0, 1, 2, 3, 4, 5],
+        [0.5, 1.5, 2.5, 3.5, 4.5, 5.5],
+    )
+    truth = pd.Series(["bird", "frog", "dog", "bird", "dog", "bird"], index=index)
+    prediction = pd.Series(["bird", "frog", "dog", "dog", "bird", "frog"], index=index)
+    return truth, prediction
+
+
+@pytest.mark.parametrize(
+    "normalize, expected",
+    [
+        (False, [[1, 0, 0], [1, 1, 1], [0, 1, 0]]),
+        (True, [[1, 0, 0], [1 / 3, 1 / 3, 1 / 3], [0, 1, 0]]),
+    ],
+)
+def test_event_confusion_matrix_label_subset(
+    events_with_excluded_labels, normalize, expected
+):
+    truth, prediction = events_with_excluded_labels
+    # Preserve the requested order, including misses and false positives
+    # when only one side has an included label.
+    assert (
+        audmetric.event_confusion_matrix(
+            truth, prediction, labels=("frog", "bird"), normalize=normalize
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    "metric, expected",
+    [
+        (audmetric.event_precision_per_class, {"bird": 0.5, "frog": 0.5}),
+        (audmetric.event_recall_per_class, {"bird": 1 / 3, "frog": 1.0}),
+        (audmetric.event_fscore_per_class, {"bird": 0.4, "frog": 2 / 3}),
+    ],
+)
+def test_event_class_metrics_label_subset(
+    events_with_excluded_labels, metric, expected
+):
+    truth, prediction = events_with_excluded_labels
+    scores = metric(truth, prediction, labels=["frog", "bird"])
+    assert list(scores) == ["frog", "bird"]
+    assert scores == pytest.approx(expected)
+
+
+def test_event_confusion_matrix_empty_labels(events_with_excluded_labels):
+    truth, prediction = events_with_excluded_labels
+    assert audmetric.event_confusion_matrix(truth, prediction, labels=[]) == [[0]]
