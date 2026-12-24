@@ -337,6 +337,11 @@ def test_confusion_matrix(class_range, num_elements, to_string, percentage):
         ([None], [], 1),
         ([None], [1], 1),
         ([None], [1, 2], 2),
+        (np.array([1, 2]), np.array([1, 3]), 1),
+        (np.array([1, 2]), np.array([1, 2]), 0),
+        (np.array([1, 2]), np.array([1, 2, 3]), 1),
+        (np.array([], dtype=int), np.array([1, 2]), 2),
+        ([1, 2], np.array([2, 2]), 1),
     ],
 )
 def test_edit_distance(truth, prediction, edit_distance):
