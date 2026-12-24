@@ -600,7 +600,7 @@ def edit_distance(
         1
 
     """
-    if truth == prediction:
+    if len(truth) == len(prediction) and all(a == b for a, b in zip(truth, prediction)):
         return 0
 
     elif len(prediction) == 0:
