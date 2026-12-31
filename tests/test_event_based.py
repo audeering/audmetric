@@ -418,12 +418,23 @@ def test_event_based_metrics(
 
 
 @pytest.mark.parametrize("label", ["a", "b"])
-@pytest.mark.parametrize("tolerance", ["onset", "offset", "duration"])
+@pytest.mark.parametrize(
+    "tolerance, duration, limit, shift",
+    [
+        ("onset", 1, 0.1, 0.1),
+        ("offset", 1, 0.1, 0.1),
+        ("duration", 1, 0.1, 0.1),
+        ("duration", 0.7, 0.1, 0.07),
+        ("onset", 2**24 + 1, 2**24, 2**24),
+        ("offset", 2**24 + 1, 2**24, 2**24),
+    ],
+)
 @pytest.mark.parametrize("delta", [-1, 0, 1])
-def test_event_tolerance_boundary(label, tolerance, delta):
-    truth = pd.Series(["a"], index=audformat.segmented_index(["f"], [1], [2]))
-    start, end = pd.Timedelta(seconds=1), pd.Timedelta(seconds=2)
-    shift = pd.Timedelta(milliseconds=100, nanoseconds=delta)
+def test_event_tolerance_boundary(label, tolerance, duration, limit, shift, delta):
+    start = pd.Timedelta(seconds=1)
+    end = start + pd.Timedelta(seconds=duration)
+    truth = pd.Series(["a"], index=audformat.segmented_index(["f"], [start], [end]))
+    shift = pd.Timedelta(seconds=shift, nanoseconds=delta)
     if tolerance == "onset":
         start += shift
     else:
@@ -432,7 +443,7 @@ def test_event_tolerance_boundary(label, tolerance, delta):
         [label], index=audformat.segmented_index(["f"], [start], [end])
     )
     matrix = audmetric.event_confusion_matrix(
-        truth, prediction, **{f"{tolerance}_tolerance": 0.1}
+        truth, prediction, **{f"{tolerance}_tolerance": limit}
     )
     # Check both the correct-label and label-mismatch matching passes.
     column = 0 if label == "a" else 1

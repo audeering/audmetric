@@ -4,6 +4,8 @@ import collections
 from collections.abc import Callable
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
+import math
 from typing import TYPE_CHECKING
 import warnings
 
@@ -840,6 +842,18 @@ def event_confusion_matrix(
     if labels is None:
         labels = infer_labels(truth.values, prediction.values)
 
+    # Compare integer nanoseconds to the exact decimal tolerances. Converting
+    # long intervals to float seconds can lose a nanosecond, and multiplying
+    # float seconds by a duration tolerance can round a boundary down.
+    def exact_tolerance(value, scale=1):
+        if value is None or not math.isfinite(value):
+            return value
+        return Fraction(str(value)) * scale
+
+    onset_ns = exact_tolerance(onset_tolerance, 1_000_000_000)
+    offset_ns = exact_tolerance(offset_tolerance, 1_000_000_000)
+    duration_ratio = exact_tolerance(duration_tolerance)
+
     # Confusion matrix of event labels + "no event" label
     cm = [[0 for _ in range(len(labels) + 1)] for _ in range(len(labels) + 1)]
 
@@ -873,8 +887,8 @@ def event_confusion_matrix(
                 # if the true start time is exceeded by more than the allowed tolerance
                 # and we move on to the next ground truth segment
                 if (
-                    onset_tolerance
-                    and _total_seconds(start_pred - start_truth) > onset_tolerance
+                    onset_ns is not None
+                    and start_pred.value - start_truth.value > onset_ns
                 ):
                     break
 
@@ -886,9 +900,9 @@ def event_confusion_matrix(
                         end_truth,
                         start_pred,
                         end_pred,
-                        onset_tolerance,
-                        offset_tolerance,
-                        duration_tolerance,
+                        onset_ns,
+                        offset_ns,
+                        duration_ratio,
                     ):
                         # Add entry to confusion matrix,
                         # then move on to next ground truth segment
@@ -920,8 +934,8 @@ def event_confusion_matrix(
                 # if the true start time is exceeded by more than the allowed tolerance
                 # and we move on to the next ground truth segment
                 if (
-                    onset_tolerance
-                    and _total_seconds(start_pred - start_truth) > onset_tolerance
+                    onset_ns is not None
+                    and start_pred.value - start_truth.value > onset_ns
                 ):
                     break
                 label_pred = file_pred.iloc[j]
@@ -930,9 +944,9 @@ def event_confusion_matrix(
                     end_truth,
                     start_pred,
                     end_pred,
-                    onset_tolerance,
-                    offset_tolerance,
-                    duration_tolerance,
+                    onset_ns,
+                    offset_ns,
+                    duration_ratio,
                 ):
                     preds_incorrect_match[j] = True
                     # Segment overlaps although the label is a mismatch
@@ -2846,17 +2860,11 @@ def _subsegment_labels(
 
 
 def _segments_overlap(
-    start_t, end_t, start_p, end_p, onset_tol, offset_tol, duration_tol
+    start_t, end_t, start_p, end_p, onset_ns, offset_ns, duration_ratio
 ) -> bool:
-    # Subtract timedeltas before converting to seconds. Subtracting two
-    # floating-point timestamps can push a boundary match over tolerance.
-    if onset_tol is not None:
-        if abs(_total_seconds(start_t - start_p)) > onset_tol:
-            return False
-    # Compute the effective offset tolerance
-    eff_off = offset_tol or 0.0
-    if duration_tol is not None:
-        eff_off = max(eff_off, duration_tol * _total_seconds(end_t - start_t))
-    if abs(_total_seconds(end_t - end_p)) > eff_off:
+    if onset_ns is not None and abs(start_t.value - start_p.value) > onset_ns:
         return False
-    return True
+    eff_off = offset_ns or 0
+    if duration_ratio is not None:
+        eff_off = max(eff_off, duration_ratio * (end_t.value - start_t.value))
+    return abs(end_t.value - end_p.value) <= eff_off
