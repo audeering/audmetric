@@ -4,7 +4,6 @@ import collections
 from collections.abc import Callable
 from collections.abc import Sequence
 from dataclasses import dataclass
-import math
 from typing import TYPE_CHECKING
 import warnings
 
@@ -863,8 +862,6 @@ def event_confusion_matrix(
         for i, ((_, start_truth, end_truth), label_truth) in enumerate(
             file_truth.items()
         ):
-            start_truth = _total_seconds(start_truth)
-            end_truth = _total_seconds(end_truth)
             for j, ((_, start_pred, end_pred), label_pred) in enumerate(
                 file_pred.items()
             ):
@@ -872,13 +869,13 @@ def event_confusion_matrix(
                 if pred_correct[j]:
                     continue
 
-                start_pred = _total_seconds(start_pred)
-                end_pred = _total_seconds(end_pred)
-
                 # This predicted segment and all following ones cannot match
                 # if the true start time is exceeded by more than the allowed tolerance
                 # and we move on to the next ground truth segment
-                if onset_tolerance and start_truth + onset_tolerance < start_pred:
+                if (
+                    onset_tolerance
+                    and _total_seconds(start_pred - start_truth) > onset_tolerance
+                ):
                     break
 
                 # Condition 1: labels are the same
@@ -908,21 +905,24 @@ def event_confusion_matrix(
         preds_incorrect_match = np.zeros(n_pred)
         # Find overlapping segments with incorrect labels
         for i in truth_unmatched:
-            start_truth = _total_seconds(file_truth.index.get_level_values(START)[i])
-            end_truth = _total_seconds(file_truth.index.get_level_values(END)[i])
+            start_truth = file_truth.index.get_level_values(START)[i]
+            end_truth = file_truth.index.get_level_values(END)[i]
             label_truth = file_truth.iloc[i]
             for j in pred_unmatched:
                 # Skip predicted segments
                 # if they've already been counted as a label mismatch
                 if preds_incorrect_match[j]:
                     continue
-                start_pred = _total_seconds(file_pred.index.get_level_values(START)[j])
-                end_pred = _total_seconds(file_pred.index.get_level_values(END)[j])
+                start_pred = file_pred.index.get_level_values(START)[j]
+                end_pred = file_pred.index.get_level_values(END)[j]
 
                 # This predicted segment and all following ones cannot match
                 # if the true start time is exceeded by more than the allowed tolerance
                 # and we move on to the next ground truth segment
-                if onset_tolerance and start_truth + onset_tolerance < start_pred:
+                if (
+                    onset_tolerance
+                    and _total_seconds(start_pred - start_truth) > onset_tolerance
+                ):
                     break
                 label_pred = file_pred.iloc[j]
                 if _segments_overlap(
@@ -2848,13 +2848,15 @@ def _subsegment_labels(
 def _segments_overlap(
     start_t, end_t, start_p, end_p, onset_tol, offset_tol, duration_tol
 ) -> bool:
+    # Subtract timedeltas before converting to seconds. Subtracting two
+    # floating-point timestamps can push a boundary match over tolerance.
     if onset_tol is not None:
-        if math.fabs(start_t - start_p) > onset_tol:
+        if abs(_total_seconds(start_t - start_p)) > onset_tol:
             return False
     # Compute the effective offset tolerance
     eff_off = offset_tol or 0.0
     if duration_tol is not None:
-        eff_off = max(eff_off, duration_tol * (end_t - start_t))
-    if math.fabs(end_t - end_p) > eff_off:
+        eff_off = max(eff_off, duration_tol * _total_seconds(end_t - start_t))
+    if abs(_total_seconds(end_t - end_p)) > eff_off:
         return False
     return True

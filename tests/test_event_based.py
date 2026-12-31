@@ -417,6 +417,29 @@ def test_event_based_metrics(
     np.testing.assert_equal(uaf, expected_f)
 
 
+@pytest.mark.parametrize("label", ["a", "b"])
+@pytest.mark.parametrize("tolerance", ["onset", "offset", "duration"])
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_event_tolerance_boundary(label, tolerance, delta):
+    truth = pd.Series(["a"], index=audformat.segmented_index(["f"], [1], [2]))
+    start, end = pd.Timedelta(seconds=1), pd.Timedelta(seconds=2)
+    shift = pd.Timedelta(milliseconds=100, nanoseconds=delta)
+    if tolerance == "onset":
+        start += shift
+    else:
+        end += shift
+    prediction = pd.Series(
+        [label], index=audformat.segmented_index(["f"], [start], [end])
+    )
+    matrix = audmetric.event_confusion_matrix(
+        truth, prediction, **{f"{tolerance}_tolerance": 0.1}
+    )
+    # Check both the correct-label and label-mismatch matching passes.
+    column = 0 if label == "a" else 1
+    assert matrix[0][column] == int(delta <= 0)
+    assert matrix[0][-1] == matrix[-1][column] == int(delta > 0)
+
+
 @pytest.mark.parametrize("testcase", [0, 1, 2, 3, 4])
 def test_sed_eval_comparison(testcase):
     # Test cases are generated in tests/assets/event_based
